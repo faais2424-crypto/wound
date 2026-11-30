@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SSI Analytics Dashboard — การติดเชื้อแผลผ่าตัด</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- SheetJS (XLSX) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'Inter', 'sans-serif'],
+            mono: ['Inter', 'monospace']
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    body { background-color: #f8fafc; color: #0f172a; }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased">
+
+  <!-- Topbar -->
+  <header class="sticky top-0 z-30 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-teal-500/15 border border-teal-400/30 flex items-center justify-center text-teal-400">
+          <i data-lucide="activity" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight">
+            แดชบอร์ดการติดเชื้อแผลผ่าตัด (Surgical Site Infection)
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">
+            Clinical Outcomes & Monthly Surveillance Dashboard
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="openConfigModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          <i data-lucide="link-2" class="w-3.5 h-3.5 text-teal-400"></i>
+          <span id="gasUrlStatus" class="hidden md:inline">ตั้งค่า GAS URL</span>
+        </button>
+
+        <a id="gsSheetLink" href="#" target="_blank" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/50 transition">
+          <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+          <span class="hidden md:inline">เปิด Google Sheets</span>
+        </a>
+
+        <button id="adminMainBtn" onclick="onAdminButtonClick()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-teal-600 hover:bg-teal-500 text-white shadow-sm transition cursor-pointer">
+          <i data-lucide="lock" id="adminMainIcon" class="w-4 h-4"></i>
+          <span id="adminMainLabel">Admin นำเข้าไฟล์</span>
+        </button>
+
+        <button id="adminLogoutBtn" onclick="logoutAdmin()" title="ออกจากระบบ Admin" class="hidden p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition cursor-pointer">
+          <i data-lucide="log-out" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hidden Excel File Input -->
+  <input type="file" id="fileInput" accept=".xlsx,.xls" class="hidden" onchange="onFileSelected(event)" />
+
+  <!-- Notification Banner -->
+  <div id="notifyBar" class="hidden bg-teal-50 border-b border-teal-200 text-teal-900 px-4 py-2.5 text-xs">
+    <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <i data-lucide="bell-ring" class="w-4 h-4 text-teal-600 shrink-0"></i>
+        <span id="notifyText"></span>
+      </div>
+      <button onclick="document.getElementById('notifyBar').classList.add('hidden')" class="text-teal-700 hover:text-teal-950">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Filter Toolbar -->
+    <section class="panel p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <div class="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-700 mr-1">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4 text-teal-600"></i>
+          <span>ตัวกรอง:</span>
+        </div>
+
+        <select id="filterMonth" onchange="refreshDashboard()" class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          <option value="ALL">ทุกเดือน (ปี 2025)</option>
+        </select>
+
+        <select id="filterAgeGroup" onchange="refreshDashboard()" class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          <option value="ALL">ทุกกลุ่มอายุ</option>
+          <option value="18-29 ปี">18-29 ปี</option>
+          <option value="30-44 ปี">30-44 ปี</option>
+          <option value="45-59 ปี">45-59 ปี</option>
+          <option value="60-74 ปี">60-74 ปี</option>
+          <option value="75 ปีขึ้นไป">75 ปีขึ้นไป</option>
+        </select>
+
+        <select id="filterSeverity" onchange="refreshDashboard()" class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          <option value="ALL">ทุกระดับความรุนแรง</option>
+          <option value="น้อย">น้อย</option>
+          <option value="ปานกลาง">ปานกลาง</option>
+          <option value="มาก">มาก</option>
+        </select>
+
+        <select id="filterCare" onchange="refreshDashboard()" class="text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500">
+          <option value="ALL">กระบวนการดูแลทั้งหมด</option>
+          <option value="ครบ">ดูแลครบ</option>
+          <option value="ไม่ครบ">ดูแลไม่ครบ</option>
+        </select>
+      </div>
+
+      <div class="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+        <span id="sourceBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          รอการนำเข้าข้อมูล
+        </span>
+        <button onclick="resetAllFilters()" class="text-xs text-slate-500 hover:text-teal-600 underline cursor-pointer">รีเซ็ต</button>
+      </div>
+    </section>
+
+    <!-- Empty State -->
+    <section id="emptyView" class="panel p-12 text-center space-y-4">
+      <div class="w-16 h-16 rounded-2xl bg-teal-50 border border-teal-100 text-teal-600 flex items-center justify-center mx-auto">
+        <i data-lucide="file-spreadsheet" class="w-8 h-8"></i>
+      </div>
+      <div class="max-w-lg mx-auto space-y-1.5">
+        <h2 class="text-lg font-semibold text-slate-900">พร้อมรับข้อมูลผู้ป่วยเข้าสู่ระบบ</h2>
+        <p class="text-sm text-slate-500">
+          กดปุ่ม <strong>Admin นำเข้าไฟล์</strong> แล้วเข้าสู่ระบบเพื่ออัปโหลดไฟล์ <code>Dashboard_แผลผ่าตัด.xlsx</code> ระบบจะแสดงผลบนแดชบอร์ดและสร้างไฟล์ Google Sheets ผ่าน GAS ให้อัตโนมัติ
+        </p>
+      </div>
+      <div class="pt-2 flex flex-wrap justify-center gap-3">
+        <button onclick="onAdminButtonClick()" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium bg-teal-600 hover:bg-teal-700 text-white shadow-sm transition cursor-pointer">
+          <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+          เข้าสู่ระบบ Admin & นำเข้าไฟล์
+        </button>
+        <button onclick="openConfigModal()" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition cursor-pointer">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          ตั้งค่า GAS Web App URL
+        </button>
+      </div>
+    </section>
+
+    <!-- Dashboard Content -->
+    <div id="analyticsView" class="hidden space-y-6">
+
+      <!-- KPI Cards -->
+      <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">ผู้ป่วยทั้งหมด</div>
+          <div id="kpiPatients" class="text-2xl font-bold text-slate-900">0</div>
+          <div id="kpiPatientsSub" class="text-[11px] text-slate-400 mt-1">ราย</div>
+        </div>
+
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">อัตราภาวะแทรกซ้อน</div>
+          <div id="kpiComplication" class="text-2xl font-bold text-rose-600">0.0%</div>
+          <div id="kpiComplicationSub" class="text-[11px] text-slate-400 mt-1">0 ราย</div>
+        </div>
+
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">ดูแลไม่ครบ</div>
+          <div id="kpiIncomplete" class="text-2xl font-bold text-amber-600">0.0%</div>
+          <div id="kpiIncompleteSub" class="text-[11px] text-slate-400 mt-1">0 ราย</div>
+        </div>
+
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">ความรุนแรงมาก</div>
+          <div id="kpiSevere" class="text-2xl font-bold text-indigo-600">0.0%</div>
+          <div id="kpiSevereSub" class="text-[11px] text-slate-400 mt-1">0 ราย</div>
+        </div>
+
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">วันนอนเฉลี่ย</div>
+          <div id="kpiLos" class="text-2xl font-bold text-slate-900">0.00</div>
+          <div id="kpiReferSub" class="text-[11px] text-slate-400 mt-1">ส่งต่อ 0.0%</div>
+        </div>
+
+        <div class="panel p-4">
+          <div class="text-xs text-slate-500 mb-1">เสียชีวิต / กลับซ้ำ 30ว.</div>
+          <div id="kpiDeath" class="text-2xl font-bold text-slate-900">0 <span class="text-xs font-normal text-slate-500">ราย</span></div>
+          <div id="kpiReadmitSub" class="text-[11px] text-slate-400 mt-1">กลับซ้ำ 0.0%</div>
+        </div>
+      </section>
+
+      <!-- Charts Row 1 -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="panel p-5 lg:col-span-2">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">สรุปรายเดือน: จำนวนผู้ป่วยและภาวะแทรกซ้อน</h3>
+            <p class="text-xs text-slate-500">แนวโน้มผู้ป่วยรับบริการและผู้ป่วยที่มีภาวะแทรกซ้อนแยกตามเดือน</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartMonthly"></canvas>
+          </div>
+        </div>
+
+        <div class="panel p-5">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">สัดส่วนกลุ่มอายุผู้ป่วย</h3>
+            <p class="text-xs text-slate-500">การกระจายตัวตามช่วงอายุ</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartAgeGroup"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Charts Row 2 -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="panel p-5">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">ตัวแปรทางคลินิกตามระดับความรุนแรง</h3>
+            <p class="text-xs text-slate-500">ค่าเฉลี่ย CRP (mg/L) และขนาดแผลเฉลี่ย (cm²)</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartClinical"></canvas>
+          </div>
+        </div>
+
+        <div class="panel p-5">
+          <div class="mb-3">
+            <h3 class="text-sm font-semibold text-slate-900">ภาวะแทรกซ้อนตามความครบถ้วนของการดูแล</h3>
+            <p class="text-xs text-slate-500">สัดส่วนผู้ป่วยที่มีและไม่มีภาวะแทรกซ้อน แยกตามกระบวนการดูแล</p>
+          </div>
+          <div class="relative h-72">
+            <canvas id="chartCare"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- Summary & Data Table -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="panel p-5">
+          <h3 class="text-sm font-semibold text-slate-900 mb-1">ผลลัพธ์การรับบริการ</h3>
+          <p class="text-xs text-slate-500 mb-3">จำนวนและวันนอนเฉลี่ยแยกตามผลลัพธ์</p>
+          <div id="outcomeSummaryBox" class="space-y-3 text-xs"></div>
+        </div>
+
+        <div class="panel p-5 lg:col-span-2 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-900">ข้อมูลผู้ป่วยรายบุคคล</h3>
+              <p class="text-xs text-slate-500">แสดงสูงสุด 100 แถวแรกตามตัวกรองปัจจุบัน</p>
+            </div>
+            <input type="text" id="searchBox" oninput="refreshDashboard()" placeholder="ค้นหารหัสผู้ป่วย..." class="text-xs sm:text-sm px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 w-full sm:w-56" />
+          </div>
+
+          <div class="overflow-x-auto custom-scroll max-h-80">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0 bg-slate-100 text-slate-700">
+                <tr>
+                  <th class="py-2 px-3 font-semibold">รหัส</th>
+                  <th class="py-2 px-3 font-semibold">วันที่</th>
+                  <th class="py-2 px-3 font-semibold">เพศ/อายุ</th>
+                  <th class="py-2 px-3 font-semibold">กลุ่มอายุ</th>
+                  <th class="py-2 px-3 font-semibold">ความรุนแรง</th>
+                  <th class="py-2 px-3 font-semibold text-right">CRP</th>
+                  <th class="py-2 px-3 font-semibold text-right">แผล</th>
+                  <th class="py-2 px-3 font-semibold">การดูแล</th>
+                  <th class="py-2 px-3 font-semibold">แทรกซ้อน</th>
+                  <th class="py-2 px-3 font-semibold text-right">วันนอน</th>
+                  <th class="py-2 px-3 font-semibold">ผลลัพธ์</th>
+                </tr>
+              </thead>
+              <tbody id="patientRows" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 rounded-xl bg-teal-50 text-teal-600">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-semibold text-slate-900">เข้าสู่ระบบ Admin</h3>
+            <p class="text-xs text-slate-500">ตรวจสอบรหัสผ่านผ่าน Google Apps Script</p>
+          </div>
+        </div>
+        <button onclick="closeLoginModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form onsubmit="submitLogin(event)" class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">ชื่อผู้ใช้ (Username)</label>
+          <input type="text" id="loginUser" required autocomplete="off" class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">รหัสผ่าน (Password)</label>
+          <input type="password" id="loginPass" required class="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        </div>
+        <div id="loginErr" class="hidden text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded-lg p-2.5"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeLoginModal()" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">ยกเลิก</button>
+          <button type="submit" id="loginBtn" class="px-5 py-2 text-xs font-medium bg-teal-600 hover:bg-teal-700 text-white rounded-xl transition cursor-pointer">เข้าสู่ระบบ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- GAS URL Modal -->
+  <div id="configModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="p-2 rounded-xl bg-sky-50 text-sky-600">
+            <i data-lucide="globe" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-semibold text-slate-900">ตั้งค่า Google Apps Script Web App URL</h3>
+            <p class="text-xs text-slate-500">วาง URL ที่ได้จากการ Deploy Web App ใน GAS</p>
+          </div>
+        </div>
+        <button onclick="closeConfigModal()" class="text-slate-400 hover:text-slate-600 cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-2">
+        <label class="block text-xs font-medium text-slate-700">Web App URL</label>
+        <input type="url" id="gasUrlField" placeholder="https://script.google.com/macros/s/...../exec" class="w-full px-3.5 py-2 text-xs font-mono border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        <p class="text-[11px] text-slate-500">
+          ตั้งค่า Deploy เป็น Execute as: <strong>Me</strong> และ Who has access: <strong>Anyone</strong>
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeConfigModal()" class="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">ปิด</button>
+        <button onclick="saveGasUrlField()" class="px-5 py-2 text-xs font-medium bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition cursor-pointer">บันทึก</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Spinner -->
+  <div id="spinnerOverlay" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex flex-col items-center justify-center text-white space-y-3">
+    <div class="w-10 h-10 border-4 border-teal-400 border-t-transparent rounded-full animate-spin"></div>
+    <p id="spinnerText" class="text-sm font-medium">กำลังดำเนินการ...</p>
+  </div>
+
+  <script>
+    // สามารถใส่ GAS Web App URL เริ่มต้นตรงนี้ได้หากต้องการ
+    const EMBEDDED_GAS_URL = "";
+
+    let masterData = [];
+    let chartInstances = {};
+    let adminAuth = { loggedIn: false, username: "", password: "" };
+
+    document.addEventListener("DOMContentLoaded", () => {
+      lucide.createIcons();
+      renderGasStatus();
+      loadFromGAS();
+    });
+
+    function getGasEndpoint() {
+      return localStorage.getItem("GAS_ENDPOINT_SSI") || EMBEDDED_GAS_URL;
+    }
+
+    function renderGasStatus() {
+      const el = document.getElementById("gasUrlStatus");
+      if (getGasEndpoint()) {
+        el.textContent = "เชื่อมต่อ GAS แล้ว";
+        el.classList.add("text-teal-300");
+      } else {
+        el.textContent = "ตั้งค่า GAS URL";
+        el.classList.remove("text-teal-300");
+      }
+    }
+
+    function openConfigModal() {
+      document.getElementById("gasUrlField").value = getGasEndpoint();
+      document.getElementById("configModal").classList.remove("hidden");
+    }
+
+    function closeConfigModal() {
+      document.getElementById("configModal").classList.add("hidden");
+    }
+
+    function saveGasUrlField() {
+      const val = document.getElementById("gasUrlField").value.trim();
+      if (!val) {
+        alert("กรุณากรอก URL ของ Google Apps Script");
+        return;
+      }
+      localStorage.setItem("GAS_ENDPOINT_SSI", val);
+      renderGasStatus();
+      closeConfigModal();
+      showNotify("บันทึก GAS Web App URL เรียบร้อยแล้ว");
+      loadFromGAS();
+    }
+
+    function onAdminButtonClick() {
+      if (!getGasEndpoint()) {
+        alert("กรุณาตั้งค่า GAS Web App URL ก่อนเข้าสู่ระบบ Admin");
+        openConfigModal();
+        return;
+      }
+      if (adminAuth.loggedIn) {
+        document.getElementById("fileInput").click();
+      } else {
+        document.getElementById("loginErr").classList.add("hidden");
+        document.getElementById("loginUser").value = "";
+        document.getElementById("loginPass").value = "";
+        document.getElementById("loginModal").classList.remove("hidden");
+      }
+    }
+
+    function closeLoginModal() {
+      document.getElementById("loginModal").classList.add("hidden");
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const endpoint = getGasEndpoint();
+      const username = document.getElementById("loginUser").value.trim();
+      const password = document.getElementById("loginPass").value.trim();
+      const errEl = document.getElementById("loginErr");
+      const btn = document.getElementById("loginBtn");
+
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "กำลังตรวจสอบ...";
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "login", username, password })
+        });
+        const data = await res.json();
+
+        if (data.status === "success") {
+          adminAuth = { loggedIn: true, username, password };
+          closeLoginModal();
+          updateAdminUI();
+          showNotify("ยืนยันตัวตน Admin สำเร็จ! กรุณาเลือกไฟล์ Excel (.xlsx) เพื่อนำเข้า");
+          document.getElementById("fileInput").click();
+        } else {
+          errEl.textContent = data.message || "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง";
+          errEl.classList.remove("hidden");
+        }
+      } catch (err) {
+        errEl.textContent = "เชื่อมต่อ GAS ไม่สำเร็จ กรุณาตรวจสอบ URL และสิทธิ์การ Deploy (Anyone)";
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "เข้าสู่ระบบ";
+      }
+    }
+
+    function logoutAdmin() {
+      adminAuth = { loggedIn: false, username: "", password: "" };
+      updateAdminUI();
+      showNotify("ออกจากระบบ Admin แล้ว");
+    }
+
+    function updateAdminUI() {
+      const btn = document.getElementById("adminMainBtn");
+      const icon = document.getElementById("adminMainIcon");
+      const label = document.getElementById("adminMainLabel");
+      const logoutBtn = document.getElementById("adminLogoutBtn");
+
+      if (adminAuth.loggedIn) {
+        btn.classList.remove("bg-teal-600", "hover:bg-teal-500");
+        btn.classList.add("bg-amber-600", "hover:bg-amber-500");
+        icon.setAttribute("data-lucide", "file-up");
+        label.textContent = "เลือกไฟล์ Excel (.xlsx)";
+        logoutBtn.classList.remove("hidden");
+      } else {
+        btn.classList.add("bg-teal-600", "hover:bg-teal-500");
+        btn.classList.remove("bg-amber-600", "hover:bg-amber-500");
+        icon.setAttribute("data-lucide", "lock");
+        label.textContent = "Admin นำเข้าไฟล์";
+        logoutBtn.classList.add("hidden");
+      }
+      lucide.createIcons();
+    }
+
+    function deriveAgeGroup(age) {
+      if (age < 30) return "18-29 ปี";
+      if (age < 45) return "30-44 ปี";
+      if (age < 60) return "45-59 ปี";
+      if (age < 75) return "60-74 ปี";
+      return "75 ปีขึ้นไป";
+    }
+
+    function onFileSelected(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      showSpinner("กำลังอ่านไฟล์ Excel และเตรียมข้อมูล...");
+      const reader = new FileReader();
+
+      reader.onload = async function(e) {
+        try {
+          const buf = new Uint8Array(e.target.result);
+          const wb = XLSX.read(buf, { type: "array" });
+
+          const targetSheet = wb.Sheets["ข้อมูลรวม"] || wb.Sheets[wb.SheetNames[wb.SheetNames.length - 1]];
+          const rows = XLSX.utils.sheet_to_json(targetSheet);
+
+          const normalized = rows
+            .filter(r => r["รหัสผู้ป่วย"] && r["รหัสผู้ป่วย"] !== "รหัสผู้ป่วย")
+            .map(r => {
+              let dateStr = String(r["วันที่รับบริการ"] || "").slice(0, 10);
+              if (typeof r["วันที่รับบริการ"] === "number") {
+                const d = XLSX.SSF.parse_date_code(r["วันที่รับบริการ"]);
+                dateStr = `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
+              }
+              const age = Number(r["อายุ (ปี)"]) || 0;
+              const monthNum = Number(r["เดือน"]) || (dateStr.length >= 7 ? parseInt(dateStr.slice(5, 7), 10) : 0);
+              const ageGroup = r["กลุ่มอายุ"] || deriveAgeGroup(age);
+
+              return {
+                "รหัสผู้ป่วย": String(r["รหัสผู้ป่วย"]).trim(),
+                "อายุ (ปี)": age,
+                "เพศ": r["เพศ"] || "-",
+                "วันที่รับบริการ": dateStr,
+                "พื้นที่บริการ": r["พื้นที่บริการ"] || "-",
+                "สิทธิการรักษา": r["สิทธิการรักษา"] || "-",
+                "ความรุนแรงจำลอง": r["ความรุนแรงจำลอง"] || "-",
+                "CRP (mg/L)": parseFloat(r["CRP (mg/L)"]) || 0,
+                "ขนาดแผล (cm²)": parseFloat(r["ขนาดแผล (cm²)"]) || 0,
+                "เวรประเมิน": r["เวรประเมิน"] || "-",
+                "กระบวนการดูแล": r["กระบวนการดูแล"] || "-",
+                "ภาวะแทรกซ้อน": r["ภาวะแทรกซ้อน"] || "ไม่มี",
+                "ระยะเวลารับบริการ (วัน)": parseFloat(r["ระยะเวลารับบริการ (วัน)"]) || 0,
+                "ผลลัพธ์": r["ผลลัพธ์"] || "-",
+                "กลับมาภายใน 30 วัน": r["กลับมาภายใน 30 วัน"] || "-",
+                "เดือน": monthNum,
+                "กลุ่มอายุ": ageGroup
+              };
+            });
+
+          if (!normalized.length) {
+            throw new Error("ไม่พบแถวข้อมูลผู้ป่วยในชีตที่เลือก");
+          }
+
+          masterData = normalized;
+          buildMonthOptions(masterData);
+          refreshDashboard();
+          setBadge(`นำเข้าจากไฟล์ ${file.name} (${masterData.length.toLocaleString()} ราย)`, "emerald");
+
+          showSpinner("กำลังส่งข้อมูลไปยัง GAS และสร้าง/อัปเดต Google Sheets...");
+          await pushToGAS(masterData, file.name);
+        } catch (err) {
+          alert("เกิดข้อผิดพลาดในการอ่านไฟล์: " + err.message);
+        } finally {
+          hideSpinner();
+          event.target.value = "";
+        }
+      };
+
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function pushToGAS(records, fileName) {
+      const endpoint = getGasEndpoint();
+      if (!endpoint) return;
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "importData",
+            username: adminAuth.username,
+            password: adminAuth.password,
+            fileName,
+            records
+          })
+        });
+        const data = await res.json();
+
+        if (data.status === "success") {
+          if (data.spreadsheetUrl) {
+            const link = document.getElementById("gsSheetLink");
+            link.href = data.spreadsheetUrl;
+            link.classList.remove("hidden");
+          }
+          showNotify(`${data.message} (${data.rowCount.toLocaleString()} แถว)`);
+          setBadge(`ซิงค์กับ Google Sheets แล้ว (${data.rowCount.toLocaleString()} ราย)`, "emerald");
+        } else {
+          alert("บันทึกข้อมูลลง Google Sheets ไม่สำเร็จ: " + data.message);
+        }
+      } catch (err) {
+        alert("เกิดข้อผิดพลาดในการส่งข้อมูลไป GAS: " + err.message);
+      }
+    }
+
+    async function loadFromGAS() {
+      const endpoint = getGasEndpoint();
+      if (!endpoint) return;
+
+      showSpinner("กำลังโหลดข้อมูลจาก Google Sheets...");
+      try {
+        const res = await fetch(`${endpoint}?action=getData`);
+        const data = await res.json();
+
+        if (data.spreadsheetUrl) {
+          const link = document.getElementById("gsSheetLink");
+          link.href = data.spreadsheetUrl;
+          link.classList.remove("hidden");
+        }
+
+        if (data.status === "success" && Array.isArray(data.records) && data.records.length > 0) {
+          masterData = data.records;
+          buildMonthOptions(masterData);
+          refreshDashboard();
+          setBadge(`ข้อมูลจาก Google Sheets (${masterData.length.toLocaleString()} ราย)`, "emerald");
+        } else {
+          setBadge("ยังไม่มีข้อมูลใน Google Sheets", "amber");
+        }
+      } catch (err) {
+        console.error(err);
+        setBadge("เชื่อมต่อ GAS ไม่ได้", "rose");
+      } finally {
+        hideSpinner();
+      }
+    }
+
+    function buildMonthOptions(records) {
+      const sel = document.getElementById("filterMonth");
+      const months = Array.from(new Set(records.map(r => Number(r["เดือน"])).filter(m => m >= 1 && m <= 12))).sort((a, b) => a - b);
+      const names = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      sel.innerHTML = `<option value="ALL">ทุกเดือน (ปี 2025)</option>`;
+      months.forEach(m => {
+        sel.innerHTML += `<option value="${m}">${names[m - 1]} 2568</option>`;
+      });
+    }
+
+    function resetAllFilters() {
+      document.getElementById("filterMonth").value = "ALL";
+      document.getElementById("filterAgeGroup").value = "ALL";
+      document.getElementById("filterSeverity").value = "ALL";
+      document.getElementById("filterCare").value = "ALL";
+      document.getElementById("searchBox").value = "";
+      refreshDashboard();
+    }
+
+    function refreshDashboard() {
+      if (!masterData.length) return;
+
+      document.getElementById("emptyView").classList.add("hidden");
+      document.getElementById("analyticsView").classList.remove("hidden");
+
+      const mVal = document.getElementById("filterMonth").value;
+      const aVal = document.getElementById("filterAgeGroup").value;
+      const sVal = document.getElementById("filterSeverity").value;
+      const cVal = document.getElementById("filterCare").value;
+      const qVal = document.getElementById("searchBox").value.trim().toLowerCase();
+
+      const rows = masterData.filter(r => {
+        if (mVal !== "ALL" && String(r["เดือน"]) !== mVal) return false;
+        if (aVal !== "ALL" && r["กลุ่มอายุ"] !== aVal) return false;
+        if (sVal !== "ALL" && r["ความรุนแรงจำลอง"] !== sVal) return false;
+        if (cVal !== "ALL" && r["กระบวนการดูแล"] !== cVal) return false;
+        if (qVal && !String(r["รหัสผู้ป่วย"]).toLowerCase().includes(qVal)) return false;
+        return true;
+      });
+
+      renderKPIs(rows);
+      renderCharts(rows);
+      renderOutcomes(rows);
+      renderRowsTable(rows);
+    }
+
+    function renderKPIs(rows) {
+      const n = rows.length;
+      if (!n) {
+        document.getElementById("kpiPatients").textContent = "0";
+        return;
+      }
+
+      const comp = rows.filter(r => r["ภาวะแทรกซ้อน"] === "มี").length;
+      const incCare = rows.filter(r => r["กระบวนการดูแล"] === "ไม่ครบ").length;
+      const severe = rows.filter(r => r["ความรุนแรงจำลอง"] === "มาก").length;
+      const sumLos = rows.reduce((acc, r) => acc + (parseFloat(r["ระยะเวลารับบริการ (วัน)"]) || 0), 0);
+      const refer = rows.filter(r => r["ผลลัพธ์"] === "ส่งต่อ").length;
+      const death = rows.filter(r => r["ผลลัพธ์"] === "เสียชีวิต").length;
+
+      const eligible30 = rows.filter(r => r["กลับมาภายใน 30 วัน"] === "ใช่" || r["กลับมาภายใน 30 วัน"] === "ไม่ใช่");
+      const readmit30 = eligible30.filter(r => r["กลับมาภายใน 30 วัน"] === "ใช่").length;
+
+      document.getElementById("kpiPatients").textContent = n.toLocaleString();
+      document.getElementById("kpiComplication").textContent = `${((comp / n) * 100).toFixed(1)}%`;
+      document.getElementById("kpiComplicationSub").textContent = `${comp.toLocaleString()} ราย`;
+
+      document.getElementById("kpiIncomplete").textContent = `${((incCare / n) * 100).toFixed(1)}%`;
+      document.getElementById("kpiIncompleteSub").textContent = `${incCare.toLocaleString()} ราย`;
+
+      document.getElementById("kpiSevere").textContent = `${((severe / n) * 100).toFixed(1)}%`;
+      document.getElementById("kpiSevereSub").textContent = `${severe.toLocaleString()} ราย`;
+
+      document.getElementById("kpiLos").textContent = (sumLos / n).toFixed(2);
+      document.getElementById("kpiReferSub").textContent = `ส่งต่อ ${((refer / n) * 100).toFixed(1)}%`;
+
+      document.getElementById("kpiDeath").innerHTML = `${death.toLocaleString()} <span class="text-xs font-normal text-slate-500">ราย</span>`;
+      const rPct = eligible30.length ? ((readmit30 / eligible30.length) * 100).toFixed(1) : "0.0";
+      document.getElementById("kpiReadmitSub").textContent = `กลับซ้ำ 30 วัน: ${rPct}%`;
+    }
+
+    function renderCharts(rows) {
+      Chart.defaults.font.family = "'Prompt', 'Inter', sans-serif";
+
+      // 1. รายเดือน
+      const names = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+      const months = Array.from({ length: 12 }, (_, i) => i + 1);
+      const totalByM = months.map(m => rows.filter(r => Number(r["เดือน"]) === m).length);
+      const compByM  = months.map(m => rows.filter(r => Number(r["เดือน"]) === m && r["ภาวะแทรกซ้อน"] === "มี").length);
+
+      replaceChart("chartMonthly", {
+        type: "bar",
+        data: {
+          labels: names,
+          datasets: [
+            { label: "ผู้ป่วย (ราย)", data: totalByM, backgroundColor: "rgba(13, 148, 136, 0.82)", borderRadius: 6 },
+            { label: "ภาวะแทรกซ้อน (ราย)", data: compByM, type: "line", borderColor: "#e11d48", backgroundColor: "#e11d48", borderWidth: 2.5, tension: 0.3 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+      });
+
+      // 2. กลุ่มอายุ
+      const ageGroups = ["18-29 ปี", "30-44 ปี", "45-59 ปี", "60-74 ปี", "75 ปีขึ้นไป"];
+      replaceChart("chartAgeGroup", {
+        type: "doughnut",
+        data: {
+          labels: ageGroups,
+          datasets: [{
+            data: ageGroups.map(g => rows.filter(r => r["กลุ่มอายุ"] === g).length),
+            backgroundColor: ["#0ea5e9", "#14b8a6", "#6366f1", "#f59e0b", "#f43f5e"],
+            borderWidth: 2,
+            borderColor: "#ffffff"
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "bottom" } } }
+      });
+
+      // 3. CRP และขนาดแผลตามความรุนแรง
+      const sevs = ["น้อย", "ปานกลาง", "มาก"];
+      const avgCrp = sevs.map(s => {
+        const sub = rows.filter(r => r["ความรุนแรงจำลอง"] === s);
+        return sub.length ? +(sub.reduce((a, b) => a + (parseFloat(b["CRP (mg/L)"]) || 0), 0) / sub.length).toFixed(1) : 0;
+      });
+      const avgWound = sevs.map(s => {
+        const sub = rows.filter(r => r["ความรุนแรงจำลอง"] === s);
+        return sub.length ? +(sub.reduce((a, b) => a + (parseFloat(b["ขนาดแผล (cm²)"]) || 0), 0) / sub.length).toFixed(1) : 0;
+      });
+
+      replaceChart("chartClinical", {
+        type: "bar",
+        data: {
+          labels: sevs,
+          datasets: [
+            { label: "CRP เฉลี่ย (mg/L)", data: avgCrp, backgroundColor: "#6366f1", borderRadius: 6 },
+            { label: "ขนาดแผลเฉลี่ย (cm²)", data: avgWound, backgroundColor: "#f59e0b", borderRadius: 6 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+      });
+
+      // 4. ภาวะแทรกซ้อนตามกระบวนการดูแล
+      const cares = ["ครบ", "ไม่ครบ"];
+      replaceChart("chartCare", {
+        type: "bar",
+        data: {
+          labels: ["ดูแลครบ", "ดูแลไม่ครบ"],
+          datasets: [
+            {
+              label: "ไม่มีภาวะแทรกซ้อน (ราย)",
+              data: cares.map(c => rows.filter(r => r["กระบวนการดูแล"] === c && r["ภาวะแทรกซ้อน"] === "ไม่มี").length),
+              backgroundColor: "#10b981",
+              borderRadius: 6
+            },
+            {
+              label: "มีภาวะแทรกซ้อน (ราย)",
+              data: cares.map(c => rows.filter(r => r["กระบวนการดูแล"] === c && r["ภาวะแทรกซ้อน"] === "มี").length),
+              backgroundColor: "#e11d48",
+              borderRadius: 6
+            }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+      });
+    }
+
+    function replaceChart(id, cfg) {
+      if (chartInstances[id]) chartInstances[id].destroy();
+      chartInstances[id] = new Chart(document.getElementById(id), cfg);
+    }
+
+    function renderOutcomes(rows) {
+      const box = document.getElementById("outcomeSummaryBox");
+      const list = ["จำหน่าย/สิ้นสุดบริการ", "ส่งต่อ", "เสียชีวิต"];
+      const total = rows.length || 1;
+
+      box.innerHTML = list.map(item => {
+        const sub = rows.filter(r => r["ผลลัพธ์"] === item);
+        const cnt = sub.length;
+        const pct = ((cnt / total) * 100).toFixed(1);
+        const avgLos = cnt ? (sub.reduce((a, b) => a + (parseFloat(b["ระยะเวลารับบริการ (วัน)"]) || 0), 0) / cnt).toFixed(2) : "0.00";
+        return `
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+            <div>
+              <div class="font-medium text-slate-800">${item}</div>
+              <div class="text-[11px] text-slate-500">วันนอนเฉลี่ย ${avgLos} วัน</div>
+            </div>
+            <div class="text-right">
+              <div class="font-bold text-slate-900">${cnt.toLocaleString()} ราย</div>
+              <div class="text-[11px] text-teal-700">${pct}%</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderRowsTable(rows) {
+      const tbody = document.getElementById("patientRows");
+      tbody.innerHTML = rows.slice(0, 100).map(r => {
+        const compBadge = r["ภาวะแทรกซ้อน"] === "มี"
+          ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-medium">มี</span>`
+          : `<span class="text-slate-400">ไม่มี</span>`;
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-3 font-mono font-medium">${r["รหัสผู้ป่วย"]}</td>
+            <td class="py-2 px-3 text-slate-600">${r["วันที่รับบริการ"]}</td>
+            <td class="py-2 px-3">${r["เพศ"]} (${r["อายุ (ปี)"]})</td>
+            <td class="py-2 px-3 text-slate-600">${r["กลุ่มอายุ"]}</td>
+            <td class="py-2 px-3">${r["ความรุนแรงจำลอง"]}</td>
+            <td class="py-2 px-3 text-right font-mono">${r["CRP (mg/L)"]}</td>
+            <td class="py-2 px-3 text-right font-mono">${r["ขนาดแผล (cm²)"]}</td>
+            <td class="py-2 px-3">${r["กระบวนการดูแล"]}</td>
+            <td class="py-2 px-3">${compBadge}</td>
+            <td class="py-2 px-3 text-right font-mono">${r["ระยะเวลารับบริการ (วัน)"]}</td>
+            <td class="py-2 px-3">${r["ผลลัพธ์"]}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function showSpinner(text) {
+      document.getElementById("spinnerText").textContent = text;
+      document.getElementById("spinnerOverlay").classList.remove("hidden");
+    }
+
+    function hideSpinner() {
+      document.getElementById("spinnerOverlay").classList.add("hidden");
+    }
+
+    function showNotify(msg) {
+      document.getElementById("notifyText").textContent = msg;
+      document.getElementById("notifyBar").classList.remove("hidden");
+    }
+
+    function setBadge(text, color) {
+      const dot = color === "emerald" ? "bg-emerald-500" : (color === "rose" ? "bg-rose-500" : "bg-amber-400");
+      document.getElementById("sourceBadge").innerHTML = `<span class="w-2 h-2 rounded-full ${dot}"></span> ${text}`;
+    }
+  </script>
+</body>
+</html>
